@@ -3,10 +3,12 @@ import 'dart:async';
 import 'dart:io';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:geocoding/geocoding.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:permission_handler/permission_handler.dart';
 import '../design/colors.dart';
 import 'photo_preview_screen.dart';
+import 'package:geolocator/geolocator.dart';
 
 class CameraScreen extends StatefulWidget {
   const CameraScreen({super.key});
@@ -30,6 +32,9 @@ class _CameraScreenState extends State<CameraScreen> {
   bool _isListening = false;
   bool _speechAvailable = false;
   String _lastWords = '';
+
+  Position? _photoLocation;     // <-- coordonatele
+  String? _address;             // <-- adresa (din GPS)
 
   @override
   void initState() {
@@ -129,14 +134,65 @@ class _CameraScreenState extends State<CameraScreen> {
 
   void _stopListening() {
     if (_speech.isListening) _speech.stop();
-    if (mounted) setState(() {
-      _isListening = false;
-      _lastWords = '';
-    });
+    if (mounted) {
+      setState(() {
+        _isListening = false;
+        _lastWords = '';
+      });
+    }
+  }
+
+  Future<Position?> _getPhotoLocation() async {
+    final serviceEnabled = await Geolocator.isLocationServiceEnabled();
+    if (!serviceEnabled) {
+      debugPrint('Location service is disabled');
+      return null;
+    }
+
+    LocationPermission permission = await Geolocator.checkPermission();
+
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+      if (permission == LocationPermission.denied) {
+        debugPrint('Location permission denied');
+        return null;
+      }
+    }
+
+    if (permission == LocationPermission.deniedForever) {
+      debugPrint('Location permission denied forever');
+      return null;
+    }
+
+    final position = await Geolocator.getCurrentPosition(
+      desiredAccuracy: LocationAccuracy.high,
+    );
+
+    debugPrint('Poză făcută la: ${position.latitude}, ${position.longitude}');
+    return position;
+  }
+
+  Future<String> _getAddressFromPosition(Position position) async {
+    try {
+      final placemarks = await placemarkFromCoordinates(
+        position.latitude,
+        position.longitude,
+      );
+
+      if (placemarks.isNotEmpty) {
+        final p = placemarks.first;
+        return "${p.street}, ${p.locality}, ${p.country}";
+      }
+    } catch (e) {
+      debugPrint("Reverse geocoding failed: $e");
+    }
+    return "Locație necunoscută";
   }
 
   Future<void> _takePhotoSequence() async {
-    if (_isTakingPhotos || _controller == null || !_controller!.value.isInitialized) return;
+    if (_isTakingPhotos ||
+        _controller == null ||
+        !_controller!.value.isInitialized) return;
 
     setState(() {
       _isTakingPhotos = true;
@@ -144,7 +200,15 @@ class _CameraScreenState extends State<CameraScreen> {
     });
 
     try {
-      // 3-2-1 countdown
+      // 1. GPS înainte de countdown
+      final position = await _getPhotoLocation();
+      if (position != null) {
+        _photoLocation = position;
+        _address = await _getAddressFromPosition(position);
+        debugPrint('Photo sequence location: $_address');
+      }
+
+      // 2. 3-2-1 countdown
       for (int i = 3; i > 0; i--) {
         if (!mounted) return;
         setState(() => _countdown = i);
@@ -152,12 +216,12 @@ class _CameraScreenState extends State<CameraScreen> {
       }
       setState(() => _countdown = 0);
 
-      // Take 3 photos
+      // 3. Faci 3 poze
       for (int i = 0; i < 3; i++) {
         if (!mounted) break;
         final file = await _controller!.takePicture();
         _photos.add(file);
-        // Flash effect
+
         if (mounted) {
           setState(() => _countdown = -1);
           await Future.delayed(const Duration(milliseconds: 100));
@@ -166,21 +230,27 @@ class _CameraScreenState extends State<CameraScreen> {
         if (i < 2) await Future.delayed(const Duration(milliseconds: 800));
       }
 
-      // Navigate to PhotoPreviewScreen
+      // 4. mergi la PhotoPreviewScreen cu address + location
       if (mounted && _photos.isNotEmpty) {
         await Navigator.push(
           context,
           MaterialPageRoute(
-            builder: (_) => PhotoPreviewScreen(photos: _photos),
+            builder: (_) => PhotoPreviewScreen(
+              photos: _photos,
+              location: _photoLocation,
+              address: _address,
+            ),
           ),
         );
         setState(() => _photos.clear());
       }
     } finally {
-      if (mounted) setState(() {
-        _countdown = 0;
-        _isTakingPhotos = false;
-      });
+      if (mounted) {
+        setState(() {
+          _countdown = 0;
+          _isTakingPhotos = false;
+        });
+      }
     }
   }
 
@@ -196,7 +266,9 @@ class _CameraScreenState extends State<CameraScreen> {
     if (!_isInitialized) {
       return const Scaffold(
         backgroundColor: Colors.black,
-        body: Center(child: CircularProgressIndicator(color: Colors.white)),
+        body: Center(
+          child: CircularProgressIndicator(color: Colors.white),
+        ),
       );
     }
 
@@ -238,7 +310,13 @@ class _CameraScreenState extends State<CameraScreen> {
                 color: Colors.white,
                 fontSize: 120,
                 fontWeight: FontWeight.bold,
-                shadows: [Shadow(blurRadius: 10, color: Colors.black, offset: Offset(3, 3))],
+                shadows: [
+                  Shadow(
+                    blurRadius: 10,
+                    color: Colors.black,
+                    offset: Offset(3, 3),
+                  )
+                ],
               ),
             ),
           if (_isListening)
@@ -247,7 +325,8 @@ class _CameraScreenState extends State<CameraScreen> {
               child: Column(
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 20, vertical: 12),
                     decoration: BoxDecoration(
                       color: Colors.red.withOpacity(0.9),
                       borderRadius: BorderRadius.circular(25),
@@ -255,48 +334,75 @@ class _CameraScreenState extends State<CameraScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(width: 12, height: 12, decoration: const BoxDecoration(color: Colors.white, shape: BoxShape.circle)),
+                        Container(
+                          width: 12,
+                          height: 12,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
                         const SizedBox(width: 10),
-                        const Text('Say "CHEESE"', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+                        const Text(
+                          'Say "CHEESE"',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
                       ],
                     ),
                   ),
                   if (_lastWords.isNotEmpty)
                     Container(
                       margin: const EdgeInsets.only(top: 8),
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 16, vertical: 8),
                       decoration: BoxDecoration(
                         color: Colors.black.withOpacity(0.7),
                         borderRadius: BorderRadius.circular(15),
                       ),
-                      child: Text(_lastWords, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                      child: Text(
+                        _lastWords,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 14,
+                        ),
+                      ),
                     ),
                 ],
               ),
             ),
-          // 🎤 📸 🔄 Bottom row buttons
           Positioned(
             bottom: 50,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                // 🎤 Voice button
+                // mic
                 GestureDetector(
-                  onTap: _speechAvailable ? (_isListening ? _stopListening : _startListening) : null,
+                  onTap: _speechAvailable
+                      ? (_isListening ? _stopListening : _startListening)
+                      : null,
                   child: Container(
                     width: 65,
                     height: 65,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      color: _isListening ? Colors.red.withOpacity(0.9) : Colors.white.withOpacity(0.3),
+                      color: _isListening
+                          ? Colors.red.withOpacity(0.9)
+                          : Colors.white.withOpacity(0.3),
                       border: Border.all(color: Colors.white, width: 3),
                     ),
-                    child: Icon(_isListening ? Icons.mic : Icons.mic_none, color: Colors.white, size: 32),
+                    child: Icon(
+                      _isListening ? Icons.mic : Icons.mic_none,
+                      color: Colors.white,
+                      size: 32,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 30),
-
-                // 📸 Take photo button
+                // buton poză
                 GestureDetector(
                   onTap: _isTakingPhotos ? null : _takePhotoSequence,
                   child: Container(
@@ -307,12 +413,15 @@ class _CameraScreenState extends State<CameraScreen> {
                       color: Colors.white.withOpacity(0.3),
                       border: Border.all(color: Colors.white, width: 4),
                     ),
-                    child: const Icon(Icons.camera_alt, color: Colors.white, size: 40),
+                    child: const Icon(
+                      Icons.camera_alt,
+                      color: Colors.white,
+                      size: 40,
+                    ),
                   ),
                 ),
                 const SizedBox(width: 30),
-
-                // 🔄 Switch camera button
+                // switch camera
                 GestureDetector(
                   onTap: _switchCamera,
                   child: Container(
@@ -323,7 +432,11 @@ class _CameraScreenState extends State<CameraScreen> {
                       color: Colors.white.withOpacity(0.3),
                       border: Border.all(color: Colors.white, width: 3),
                     ),
-                    child: const Icon(Icons.cameraswitch, color: Colors.white, size: 32),
+                    child: const Icon(
+                      Icons.cameraswitch,
+                      color: Colors.white,
+                      size: 32,
+                    ),
                   ),
                 ),
               ],

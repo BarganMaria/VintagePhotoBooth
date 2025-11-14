@@ -6,8 +6,13 @@ import 'package:camera/camera.dart';
 
 class CustomizationScreen extends StatefulWidget {
   final List<XFile> photos;
+  final String? address; // <-- adresa venită din GPS
 
-  const CustomizationScreen({super.key, required this.photos});
+  const CustomizationScreen({
+    super.key,
+    required this.photos,
+    this.address,
+  });
 
   @override
   State<CustomizationScreen> createState() => _CustomizationScreenState();
@@ -49,7 +54,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
           'Add a Note',
           style: TextStyle(
             fontSize: 35,
-            fontWeight: FontWeight.bold, // same as Continue button
+            fontWeight: FontWeight.bold,
           ),
         ),
         backgroundColor: accent,
@@ -57,7 +62,7 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
         centerTitle: true,
       ),
       body: SafeArea(
-        child: Center( // Center entire content vertically and horizontally
+        child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(20.0),
             child: Column(
@@ -94,7 +99,8 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                       const SizedBox(height: 20),
                       Container(
                         decoration: BoxDecoration(
-                          border: Border.all(color: Color(0xFF8B6914), width: 2),
+                          border: Border.all(
+                              color: Color(0xFF8B6914), width: 2),
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: TextField(
@@ -128,12 +134,21 @@ class _CustomizationScreenState extends State<CustomizationScreen> {
                   width: double.infinity,
                   child: ElevatedButton(
                     onPressed: () {
+                      final rawNote = _noteController.text.trim();
+                      final addr = widget.address ??
+                          'Strada Studenților 7, UTM blocul 3'; // fallback
+
+                      // nota finală: NOTA (opțional) + ADRESA de la GPS
+                      final fullNote = rawNote.isEmpty
+                          ? addr
+                          : '$rawNote\n$addr';
+
                       Navigator.push(
                         context,
                         MaterialPageRoute(
                           builder: (_) => CustomizeColorsScreen(
                             photos: widget.photos,
-                            note: _noteController.text,
+                            note: fullNote,
                             photostripColor:
                             _photostripColors[_selectedPhotostripColor],
                             backgroundColor:

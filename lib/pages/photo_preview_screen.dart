@@ -2,13 +2,21 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cross_file/cross_file.dart';
+import 'package:geolocator/geolocator.dart';
 import 'customization_screen.dart';
-import '../design/colors.dart'; // Uses your updated color palette
+import '../design/colors.dart';
 
 class PhotoPreviewScreen extends StatelessWidget {
   final List<XFile> photos;
+  final Position? location;
+  final String? address;
 
-  const PhotoPreviewScreen({super.key, required this.photos});
+  const PhotoPreviewScreen({
+    super.key,
+    required this.photos,
+    this.location,
+    this.address,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -18,10 +26,9 @@ class PhotoPreviewScreen extends StatelessWidget {
         title: const Text(
           'Your Photos',
           style: TextStyle(
-            fontSize: 35 ,
+            fontSize: 35,
             color: accent,
             fontWeight: FontWeight.bold,
-
           ),
         ),
         backgroundColor: ColorLightOrange,
@@ -36,33 +43,46 @@ class PhotoPreviewScreen extends StatelessWidget {
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(16),
                 child: Column(
-                  children: photos.map((photo) {
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 16),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(12),
-                          boxShadow: [
-                            BoxShadow(
-                              color: Colors.black.withOpacity(0.15),
-                              blurRadius: 10,
-                              offset: const Offset(0, 6),
+                  children: [
+                    ...photos.map((photo) {
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 16),
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(12),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withOpacity(0.15),
+                                blurRadius: 10,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: Image.file(
+                              File(photo.path),
+                              width: double.infinity,
+                              height: 200,
+                              fit: BoxFit.cover,
                             ),
-                          ],
-                        ),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(12),
-                          child: Image.file(
-                            File(photo.path),
-                            width: double.infinity,
-                            height: 200,
-                            fit: BoxFit.cover,
                           ),
                         ),
+                      );
+                    }).toList(),
+                    const SizedBox(height: 8),
+                    if (address != null)
+                      Text(
+                        address!,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.bold,
+                          color: Colors.black87,
+                        ),
+                        textAlign: TextAlign.center,
                       ),
-                    );
-                  }).toList(),
+                  ],
                 ),
               ),
             ),
@@ -79,6 +99,7 @@ class PhotoPreviewScreen extends StatelessWidget {
                           MaterialPageRoute(
                             builder: (_) => CustomizationScreen(
                               photos: photos.cast<XFile>(),
+                              address: address,
                             ),
                           ),
                         );
